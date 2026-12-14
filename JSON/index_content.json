@@ -153,6 +153,19 @@
             ],
             "class": "作品",
             "status": "完成"
+        },
+        {
+            "title": "Vue - todo list練習",
+            "url": "Vue/Vuejs_todos_with_member_AI.html",
+            "note": "製作todo list，包含CRUD、會員功能，前端頁面使用Vue，後端api使用flask",
+            "date": "20261214",
+            "category": [
+                "Vue",
+                "flask",
+                "axios"
+            ],
+            "class": "作品",
+            "status": "完成"
         }
     ]
 }
