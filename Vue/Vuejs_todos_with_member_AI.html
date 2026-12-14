@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+    <head>
+        <meta charset="utf-8"/>
+        <meta content="width=device-width, initial-scale=1" name="viewport"/>
+        <title>
+            會員制待辦管理系統
+        </title>
+        <link href="../css/bootstrap.min.css" rel="stylesheet"/>
+        <style>
+            [v-cloak] { display: none; }
+            body {
+                background: #f7f5ee;
+                color: #303b35;
+            }
+            .navbar { background: #2d5144; }
+            .card {
+                max-width: 640px;
+                margin: auto;
+            }
+            .btn-primary {
+                background: #2d5144;
+                border-color: #2d5144;
+            }
+            .completed {
+                text-decoration: line-through;
+                color: #728078;
+            }
+            .todo-card { max-width: 960px; }
+        </style>
+    </head>
+    <body>
+        <div id="app" v-cloak="">
+            <nav class="navbar navbar-dark">
+                <div class="container d-flex flex-wrap gap-2">
+                    <span class="navbar-brand">
+                        會員制待辦管理系統
+                    </span>
+                    <div class="d-flex align-items-center gap-2 text-white flex-wrap" v-if="currentUser">
+                        <span>
+                            {{ currentUser.username }}（{{ roleName }}）
+                        </span>
+                        <button class="btn btn-outline-light btn-sm" :disabled="busy || loadingTodos || loadingMembers" @click="openTodos">待辦管理</button>
+                        <button class="btn btn-outline-light btn-sm" :disabled="busy || loadingTodos || loadingMembers" @click="openMembers">{{ isAdmin ? '會員管理' : '個人資料' }}</button>
+                        <button :disabled="busy || loadingTodos || loadingMembers || checking" @click="logout" class="btn btn-outline-light btn-sm">
+                            登出
+                        </button>
+                    </div>
+                    <div class="d-flex gap-2" v-else="">
+                        <button :disabled="busy" @click="go('login')" class="btn btn-outline-light">
+                            登入
+                        </button>
+                        <button :disabled="busy" @click="go('register')" class="btn btn-outline-light">
+                            註冊
+                        </button>
+                    </div>
+                </div>
+            </nav>
+            <main class="container py-5">
+                <div class="text-center" v-if="checking">
+                    正在驗證登入狀態…
+                </div>
+                <section class="card todo-card shadow-sm" v-else-if="currentUser && page === 'todos'">
+                    <div class="card-body p-4">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <h1 class="h4">
+                                    待辦事項管理
+                                </h1>
+                                <p class="text-muted mb-0">
+                                    歡迎，{{ currentUser.username }}！
+                                </p>
+                            </div>
+
+                        </div>
+                        <p class="small text-muted">
+                            點擊編輯修改文字，Enter 儲存、Esc 取消。只能勾選自己的待辦。
+                        </p>
+                        <form novalidate @submit.prevent="addTodo" class="mb-4">
+                            <label class="form-label" for="new-todo">
+                                新增待辦
+                            </label>
+                            <select :disabled="busy || loadingTodos || !readyTodos" aria-label="待辦擁有者" class="form-select mb-2" v-if="isAdmin" v-model.number="newOwner">
+                                <option :value="currentUser.id">
+                                    自己（{{ currentUser.username }}）
+                                </option>
+                                <option :key="member.id" :value="member.id" v-for="member in otherMembers">
+                                    {{ member.username }}
+                                </option>
+                            </select>
+                            <div class="input-group">
+                                <input :disabled="busy || loadingTodos || !readyTodos" class="form-control" id="new-todo" placeholder="輸入待辦內容（1～100 字）" v-model="newTodo"/>
+                                <button :disabled="busy || loadingTodos || !readyTodos || !validTitle(newTodo)" class="btn btn-primary">
+                                    新增
+                                </button>
+                            </div>
+                            <small class="text-danger" v-if="newTodo &amp;&amp; !validTitle(newTodo)">
+                                待辦須為 1～100 字，不可含控制字元。
+                            </small>
+                        </form>
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                            <select :disabled="busy || loadingTodos" @change="changeFilters" aria-label="依會員篩選" class="form-select w-auto" v-if="isAdmin" v-model="ownerFilter">
+                                <option value="">
+                                    所有可查看會員
+                                </option>
+                                <option :value="String(currentUser.id)">
+                                    自己
+                                </option>
+                                <option :key="member.id" :value="String(member.id)" v-for="member in otherMembers">
+                                    {{ member.username }}
+                                </option>
+                            </select>
+                            <div aria-label="完成狀態篩選" class="btn-group" role="group">
+                                <button :class="statusFilter === option.value ? 'btn-primary' : 'btn-outline-secondary'" :disabled="busy || loadingTodos" :key="option.value" @click="setStatus(option.value)" class="btn" type="button" v-for="option in statusOptions">
+                                    {{ option.label }}
+                                </button>
+                            </div>
+
+                        </div>
+                        <div class="text-muted py-3" role="status" v-if="loadingTodos">
+                            正在載入待辦…
+                        </div>
+                        <div class="text-muted py-3" v-else-if="!readyTodos">
+                            尚未取得資料，請重新整理網頁。
+                        </div>
+                        <div class="text-muted py-3" v-else-if="!todos.length">
+                            目前篩選條件下沒有待辦事項。
+                        </div>
+                        <ul class="list-group mb-3" v-else="">
+                            <li :key="item.id" class="list-group-item py-3" v-for="item in todos">
+                                <div class="small text-muted mb-2">
+                                    擁有者：{{ item.username }}（{{ roleLabel(item.owner_role) }}）
+                                </div>
+                                <form novalidate @submit.prevent="saveTodo(item)" v-if="editingId === item.id">
+                                    <input :disabled="busy" @keyup.esc="cancelEdit" aria-label="修改待辦文字" class="form-control mb-2" v-model="editTitle"/>
+                                    <small class="text-danger" v-if="!validTitle(editTitle)">
+                                        待辦須為 1～100 字，不可含控制字元。
+                                    </small>
+                                    <div class="d-flex gap-2 mt-2">
+                                        <button :disabled="busy || !validTitle(editTitle)" class="btn btn-primary btn-sm">
+                                            儲存
+                                        </button>
+                                        <button :disabled="busy" @click="cancelEdit" class="btn btn-outline-secondary btn-sm" type="button">
+                                            取消
+                                        </button>
+                                    </div>
+                                </form>
+                                <div class="d-flex align-items-start gap-3" v-else="">
+                                    <input :aria-label="'完成狀態：' + item.title" :checked="item.completed" :disabled="busy || !isOwner(item)" @change="toggleTodo(item, $event)" class="form-check-input" type="checkbox"/>
+                                    <span :class="{completed: item.completed}" class="flex-grow-1 text-break">
+                                        {{ item.title }}
+                                    </span>
+                                    <div class="d-flex flex-wrap gap-1" v-if="canEdit(item)">
+                                        <button :disabled="busy" @click="editTodo(item)" class="btn btn-outline-secondary btn-sm">
+                                            編輯
+                                        </button>
+                                        <button :disabled="busy" @click="deleteTodo(item)" class="btn btn-outline-danger btn-sm">
+                                            刪除
+                                        </button>
+                                    </div>
+                                </div>
+                            </li>
+                        </ul>
+                        <div class="d-flex justify-content-between flex-wrap align-items-center gap-2">
+                            <span class="small text-muted" v-if="readyTodos">
+                                目前顯示 {{ todos.length }} 筆；其中 {{ todos.filter(item =&gt; !item.completed).length }} 筆未完成
+                            </span>
+                            <button :disabled="busy || loadingTodos || !readyTodos" @click="clearCompleted" class="btn btn-outline-danger btn-sm">
+                                清除自己的已完成待辦
+                            </button>
+                        </div>
+                    </div>
+                </section>
+                <!-- 第五階段：會員管理／個人資料 -->
+                <section class="card todo-card shadow-sm" v-else-if="currentUser">
+                    <div class="card-body p-4">
+                        <h1 class="h4 mb-3">{{ isAdmin ? '會員資料管理' : '個人資料' }}</h1>
+                        <p class="text-muted small">帳號不可修改；密碼僅本人可修改。刪除會員會一併刪除其待辦。</p>
+                        <div v-if="isAdmin" class="mb-3">
+                            <button class="btn btn-primary" :disabled="busy || loadingMembers" @click="memberForm = 'create'; resetMemberForm()">新增會員</button>
+                            <input class="form-control mt-3" v-model="memberSearch" placeholder="搜尋帳號或 Email" aria-label="搜尋會員">
+                        </div>
+                        <!-- 新增及修改表單：不使用原生 alert -->
+                        <form v-if="memberForm" class="border rounded p-3 mb-3" @submit.prevent="saveMember" novalidate>
+                            <h2 class="h5">{{ {create:'新增會員', email:'修改 Email', password:'修改密碼', role:'修改會員等級'}[memberForm] }}</h2>
+                            <p v-if="memberForm !== 'create'">帳號：{{ memberDraft.username }}</p>
+                            <div v-if="memberForm === 'create'" class="mb-3">
+                                <label for="manage-username" class="form-label">帳號（3～20 位英文、數字或底線）</label>
+                                <input id="manage-username" class="form-control" v-model.trim="memberDraft.username" :disabled="busy" autocomplete="off"
+                                    :class="memberFieldClass('username')"
+                                    @focus="clearMemberField('username')"
+                                    @blur="validateMemberField('username')">
+                                <div class="invalid-feedback">{{ memberErrors.username }}</div>
+                            </div>
+                            <div v-if="['create','email'].includes(memberForm)" class="mb-3">
+                                <label for="manage-email" class="form-label">Email</label>
+                                <input id="manage-email" type="email" class="form-control" v-model.trim="memberDraft.email" :disabled="busy"
+                                    :class="memberFieldClass('email')"
+                                    @focus="clearMemberField('email')"
+                                    @blur="validateMemberField('email')">
+                                <div class="invalid-feedback">{{ memberErrors.email }}</div>
+                            </div>
+                            <div v-if="['create','password'].includes(memberForm)" class="mb-3">
+                                <label for="manage-password" class="form-label">新密碼（8～64 字，含英文及數字，不含空白）</label>
+                                <input id="manage-password" type="password" class="form-control" v-model="memberDraft.password" :disabled="busy" autocomplete="new-password"
+                                    :class="memberFieldClass('password')"
+                                    @focus="clearMemberField('password')"
+                                    @blur="validateMemberField('password')">
+                                <div class="invalid-feedback">{{ memberErrors.password }}</div>
+                                <label for="manage-confirm" class="form-label mt-2">確認密碼</label>
+                                <input id="manage-confirm" type="password" class="form-control" v-model="memberDraft.confirm" :disabled="busy" autocomplete="new-password"
+                                    :class="memberFieldClass('confirm')"
+                                    @focus="clearMemberField('confirm')"
+                                    @blur="validateMemberField('confirm')">
+                                <div class="invalid-feedback">{{ memberErrors.confirm }}</div>
+                            </div>
+                            <div v-if="memberForm === 'role'" class="mb-3">
+                                <label for="manage-role" class="form-label">會員等級</label>
+                                <select id="manage-role" class="form-select" v-model="memberDraft.role" :disabled="busy">
+                                    <option value="member">一般會員</option>
+                                    <option value="admin">一般管理員</option>
+                                </select>
+                            </div>
+                            <p v-if="memberForm === 'create'" class="small text-muted">新增後預設為一般會員；預設管理員可另外調整等級。</p>
+                            <button class="btn btn-primary me-2" :disabled="busy">儲存</button>
+                            <button type="button" class="btn btn-outline-secondary" :disabled="busy" @click="closeMemberForm">取消</button>
+                        </form>
+                        <p v-if="loadingMembers" role="status">正在載入會員資料…</p>
+                        <p v-else-if="!readyMembers" class="text-muted">尚未取得會員資料，請重新整理網頁。</p>
+                        <p v-else-if="!filteredMembers.length" class="text-muted">沒有符合條件的會員。</p>
+                        <div v-else class="table-responsive">
+                            <table class="table align-middle">
+                                <thead><tr><th>帳號</th><th>Email</th><th>等級</th><th>操作</th></tr></thead>
+                                <tbody>
+                                    <tr v-for="member in filteredMembers" :key="member.id">
+                                        <td>{{ member.username }}<small v-if="member.id === currentUser.id" class="d-block text-muted">本人</small></td>
+                                        <td class="text-break">{{ member.email }}</td>
+                                        <td>{{ roleLabel(member.role) }}</td>
+                                        <td>
+                                            <div class="d-flex flex-wrap gap-1">
+                                                <button class="btn btn-outline-secondary btn-sm" :disabled="busy" @click="viewMember(member)">詳情</button>
+                                                <button v-if="canEditMember(member)" class="btn btn-outline-secondary btn-sm" :disabled="busy" @click="editMember(member, 'email')">修改 Email</button>
+                                                <button v-if="member.id === currentUser.id" class="btn btn-outline-secondary btn-sm" :disabled="busy" @click="editMember(member, 'password')">修改密碼</button>
+                                                <button v-if="canChangeRole(member)" class="btn btn-outline-secondary btn-sm" :disabled="busy" @click="editMember(member, 'role')">修改等級</button>
+                                                <button v-if="canDeleteMember(member)" class="btn btn-outline-danger btn-sm" :disabled="busy" @click="deleteMember(member)">刪除</button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+                <div class="card shadow-sm" v-else="">
+                    <div class="card-body p-4">
+                        <form novalidate @submit.prevent="login" v-if="page==='login'">
+                            <h1 class="h4 mb-3">
+                                會員登入
+                            </h1>
+                            <label class="form-label" for="login-user">
+                                帳號
+                            </label>
+                            <input autocomplete="username" class="form-control mb-3" id="login-user" required="" v-model.trim="loginUsername"/>
+                            <label class="form-label" for="login-pass">
+                                密碼
+                            </label>
+                            <input autocomplete="current-password" class="form-control mb-3" id="login-pass" required="" type="password" v-model="loginPassword"/>
+                            <button :disabled="busy" class="btn btn-primary w-100">
+                                {{ busy?'處理中…':'登入' }}
+                            </button>
+                            <div class="d-flex justify-content-between mt-3">
+                                <button :disabled="busy" @click="go('register')" class="btn btn-link" type="button">
+                                    註冊會員
+                                </button>
+                                <button :disabled="busy" @click="go('forgot')" class="btn btn-link" type="button">
+                                    忘記密碼？
+                                </button>
+                            </div>
+                        </form>
+                        <form novalidate @submit.prevent="register" v-else-if="page==='register'">
+                            <h1 class="h4 mb-3">
+                                會員註冊
+                            </h1>
+                            <label class="form-label" for="reg-user">
+                                帳號（3～20 個英數字或底線）
+                            </label>
+                            <div class="mb-3">
+                                <input autocomplete="username" class="form-control" id="reg-user" required="" v-model.trim="registration.username"
+                                    :class="fieldClass('registration', 'username')"
+                                    @focus="clearField('registration', 'username')"
+                                    @blur="validateField('registration', 'username')" />
+                                <div class="invalid-feedback">{{ registrationErrors.username }}</div>
+                            </div>
+                            <label class="form-label" for="reg-email">
+                                Email
+                            </label>
+                            <div class="mb-3">
+                                <input autocomplete="email" class="form-control" id="reg-email" required="" type="email" v-model.trim="registration.email"
+                                    :class="fieldClass('registration', 'email')"
+                                    @focus="clearField('registration', 'email')"
+                                    @blur="validateField('registration', 'email')" />
+                                <div class="invalid-feedback">{{ registrationErrors.email }}</div>
+                            </div>
+                            <label class="form-label" for="reg-pass">
+                                密碼（8～64 字，至少含英文與數字，不含空白）
+                            </label>
+                            <div class="mb-3">
+                                <input autocomplete="new-password" class="form-control" id="reg-pass" required="" type="password" v-model="registration.password"
+                                    :class="fieldClass('registration', 'password')"
+                                    @focus="clearField('registration', 'password')"
+                                    @blur="validateField('registration', 'password')" />
+                                <div class="invalid-feedback">{{ registrationErrors.password }}</div>
+                            </div>
+                            <label class="form-label" for="reg-confirm">
+                                確認密碼
+                            </label>
+                            <div class="mb-3">
+                                <input autocomplete="new-password" class="form-control" id="reg-confirm" required="" type="password" v-model="registration.confirm"
+                                    :class="fieldClass('registration', 'confirm')"
+                                    @focus="clearField('registration', 'confirm')"
+                                    @blur="validateField('registration', 'confirm')" />
+                                <div class="invalid-feedback">{{ registrationErrors.confirm }}</div>
+                            </div>
+                            <div class="form-check mb-3">
+                                <input class="form-check-input" id="agree" type="checkbox" v-model="registration.agree"/>
+                                <label class="form-check-label" for="agree">
+                                    了解本系統僅供作品展示，請勿輸入真實個資或常用密碼。
+                                </label>
+                            </div>
+                            <button :disabled="busy" class="btn btn-primary w-100">
+                                確認註冊
+                            </button>
+                            <button :disabled="busy" @click="go('login')" class="btn btn-link mt-2" type="button">
+                                返回登入
+                            </button>
+                        </form>
+                        <form novalidate @submit.prevent="forgotPassword" v-else-if="page==='forgot'">
+                            <h1 class="h4 mb-3">
+                                忘記密碼
+                            </h1>
+                            <p class="text-muted">
+                                本機示範：不寄信，僅支援指定的虛構會員。
+                            </p>
+                            <label class="form-label" for="forgot-user">
+                                帳號
+                            </label>
+                            <input class="form-control mb-3" id="forgot-user" required="" v-model.trim="forgot.username"/>
+                            <label class="form-label" for="forgot-email">
+                                Email
+                            </label>
+                            <input class="form-control mb-3" id="forgot-email" required="" type="email" v-model.trim="forgot.email"/>
+                            <button :disabled="busy" class="btn btn-primary w-100">
+                                取得驗證碼
+                            </button>
+                            <button :disabled="busy" @click="go('login')" class="btn btn-link mt-2" type="button">
+                                返回登入
+                            </button>
+                        </form>
+                        <form novalidate @submit.prevent="resetPassword" v-else-if="page==='reset'">
+                            <h1 class="h4 mb-3">
+                                重設密碼
+                            </h1>
+                            <div class="alert alert-warning">
+                                模擬驗證碼：
+                                <strong>
+                                    {{ demoCode }}
+                                </strong>
+                                （15 分鐘內有效，未寄送 Email）
+                            </div>
+                            <label class="form-label" for="reset-code">
+                                六位數驗證碼
+                            </label>
+                            <input class="form-control mb-3" id="reset-code" inputmode="numeric" maxlength="6" required="" v-model.trim="reset.code"/>
+                            <label class="form-label" for="reset-pass">
+                                新密碼
+                            </label>
+                            <input autocomplete="new-password" class="form-control mb-3" id="reset-pass" required="" type="password" v-model="reset.password"/>
+                            <label class="form-label" for="reset-confirm">
+                                確認新密碼
+                            </label>
+                            <input autocomplete="new-password" class="form-control mb-3" id="reset-confirm" required="" type="password" v-model="reset.confirm"/>
+                            <button :disabled="busy" class="btn btn-primary w-100">
+                                確認重設
+                            </button>
+                            <button :disabled="busy" @click="go('forgot')" class="btn btn-link mt-2" type="button">
+                                重新取得驗證碼
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </main>
+        </div>
+        <script src="https://unpkg.com/vue@3/dist/vue.global.js">
+        </script>
+        <script src="https://unpkg.com/axios@1/dist/axios.min.js">
+        </script>
+        <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+        <script>
+            
+        const API_URL = 'https://course-flask-member-api.onrender.com';
+        const TOKEN_KEY = 'todo_phase3_token';
+        const api = axios.create({ baseURL: API_URL, timeout: 10000 });
+        const USERNAME = /^[A-Za-z0-9_]{3,20}$/;
+        const PASSWORD = /^(?=.*[A-Za-z])(?=.*[0-9])[^\s]{8,64}$/u;
+        const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+        const App = {
+            data() {
+                return { page: 'login', currentUser: null, token: '', checking: true, busy: false, loginUsername: '', loginPassword: '', registration: { username: '', email: '', password: '', confirm: '', agree: false }, forgot: { username: '', email: '' }, reset: { code: '', password: '', confirm: '' }, challenge: '', demoCode: '',
+                    // 第四階段：待辦與會員篩選狀態
+                    todos: [], members: [], newTodo: '', newOwner: null,
+                    ownerFilter: '', statusFilter: 'all', editingId: null, editTitle: '',
+                    loadingTodos: false, readyTodos: false,
+                    // 第五階段：會員管理狀態
+                    memberRows: [], memberSearch: '', memberForm: '',
+                    registrationErrors: {}, registrationChecked: {},
+                    memberDraft: {}, memberErrors: {}, memberChecked: {}, loadingMembers: false, readyMembers: false,
+                    statusOptions: [{ value: 'all', label: '全部' }, { value: 'active', label: '進行中' }, { value: 'completed', label: '已完成' }]
+                };
+            },
+            computed: {
+                filteredMembers() {
+                    const keyword = this.memberSearch.trim().toLowerCase();
+                    return this.memberRows.filter(member =>
+                        `${member.username} ${member.email}`.toLowerCase().includes(keyword)
+                    );
+                },
+                roleName() { return ({ super_admin: '預設管理員', admin: '一般管理員', member: '一般會員' })[this.currentUser?.role] || ''; }, isAdmin() { return ['admin', 'super_admin'].includes(this.currentUser?.role); }, otherMembers() { return this.members.filter(member => member.id !== this.currentUser?.id); } },
+            methods: {
+                // 統一顯示 API 結果與表單驗證訊息，使用 text 避免將訊息當成 HTML。
+                show(message, type = 'success') {
+                    const icon = type === 'danger' ? 'error' : type;
+                    return Swal.fire({
+                        icon,
+                        title: { success: '操作成功', error: '操作失敗', warning: '提醒', info: '提示' }[icon],
+                        text: message,
+                        confirmButtonText: '確定',
+                        confirmButtonColor: '#2d5144'
+                    });
+                },
+                // 所有需要確認的操作共用此方法，取消時不呼叫 API。
+                async confirmAction(title, text, buttonText) {
+                    const result = await Swal.fire({
+                        icon: 'warning',
+                        title,
+                        text,
+                        showCancelButton: true,
+                        confirmButtonText: buttonText,
+                        cancelButtonText: '取消',
+                        confirmButtonColor: '#2d5144',
+                        cancelButtonColor: '#6c757d',
+                        focusCancel: true
+                    });
+                    return result.isConfirmed;
+                },
+                fail(error) { this.show(error.response?.data?.error || '無法完成請求，請確認 Flask API 是否啟動。', 'danger'); },
+                go(page) { this.page = page; this.loginPassword = ''; this.registration.password = ''; this.registration.confirm = ''; this.registrationErrors = {}; this.registrationChecked = {}; this.clearReset(); },
+                clearReset() { this.challenge = ''; this.demoCode = ''; this.reset = { code: '', password: '', confirm: '' }; },
+                auth() { return { headers: { 'Auth-Token': this.token } }; },
+                clearSession() { this.token = ''; this.currentUser = null; sessionStorage.removeItem(TOKEN_KEY); this.page = 'login'; this.loginPassword = ''; this.resetTodos(); this.resetMemberState(); },
+                async run(action) { if (this.busy)
+                    return; this.busy = true; try {
+                    await action();
+                }
+                catch (e) {
+                    this.fail(e);
+                }
+                finally {
+                    this.busy = false;
+                } },
+                async register() {
+                    if (this.busy) return;
+                    const r = this.registration;
+                    await this.run(async () => {
+                        if (!await this.validateFields('registration', ['username', 'email', 'password', 'confirm'])) return;
+                        if (!r.agree) return this.show('請確認展示使用說明', 'danger');
+                        try {
+                            const { data } = await api.post('/member', {
+                                username: r.username, password: r.password, email: r.email
+                            });
+                            this.loginUsername = r.username;
+                            this.registration = { username: '', email: '', password: '', confirm: '', agree: false };
+                            this.go('login');
+                            await this.show(data.message);
+                        } catch (error) {
+                            if (error.response?.status === 409) {
+                                this.registrationErrors.username = '此帳號已經存在';
+                                this.registrationChecked.username = true;
+                            }
+                            throw error;
+                        }
+                    });
+                },
+                async login() {
+                    if (!this.loginUsername.trim() || !this.loginPassword) return this.show('請輸入帳號與密碼', 'danger');
+                    await this.run(async () => { const { data } = await api.post('/member/login', { username: this.loginUsername, password: this.loginPassword }); const { auth_token, ...user } = data.user; this.token = auth_token; sessionStorage.setItem(TOKEN_KEY, this.token); this.currentUser = user; this.loginPassword = ''; this.clearReset(); this.page = 'todos'; await this.show(data.message); await this.initTodos(); }); },
+                async restore() { this.token = sessionStorage.getItem(TOKEN_KEY) || ''; try {
+                    if (this.token) {
+                        const { data } = await api.get('/member/checktoken', this.auth());
+                        this.currentUser = data.user;
+                        this.page = 'todos';
+                        await this.initTodos();
+                    }
+                }
+                catch (e) {
+                    if (e.response?.status === 401) {
+                        this.clearSession();
+                        this.show('登入狀態失效，請重新登入', 'warning');
+                    }
+                    else {
+                        this.clearSession();
+                        this.fail(e);
+                    }
+                }
+                finally {
+                    this.checking = false;
+                } },
+                async logout() {
+                    if (this.busy || this.loadingTodos) return;
+                    if (!await this.confirmAction('確認登出？', '登出後需重新登入才能管理待辦。', '登出')) return;
+                    await this.run(async () => { try {
+                    const { data } = await api.post('/member/logout', {}, this.auth());
+                    this.clearSession();
+                    this.show(data.message);
+                }
+                catch (e) {
+                    if (e.response?.status === 401) {
+                        this.clearSession();
+                        this.show('登入狀態已失效', 'warning');
+                    }
+                    else
+                        throw e;
+                } }); },
+                async forgotPassword() { if (!USERNAME.test(this.forgot.username) || !EMAIL.test(this.forgot.email) || this.forgot.email.length > 254)
+                    return this.show('請輸入合法帳號與Email', 'danger'); await this.run(async () => { const { data } = await api.post('/member/forgot-password', { ...this.forgot }); this.challenge = data.challenge; this.demoCode = data.code; this.page = 'reset'; this.show(data.message); }); },
+                async resetPassword() { if (!/^[0-9]{6}$/.test(this.reset.code))
+                    return this.show('請輸入六位數驗證碼', 'danger'); if (!PASSWORD.test(this.reset.password))
+                    return this.show('密碼格式不正確', 'danger'); if (this.reset.password !== this.reset.confirm)
+                    return this.show('兩次密碼不一致', 'danger'); await this.run(async () => { const { data } = await api.post('/member/reset-password', { challenge: this.challenge, code: this.reset.code, password: this.reset.password }); this.loginUsername = this.forgot.username; this.go('login'); this.show(data.message); }); },
+                // ===== 第五階段：會員管理 =====
+                // 註冊與會員管理共用欄位驗證；離開欄位才執行。
+                fieldState(form) {
+                    return form === 'registration'
+                        ? { draft: this.registration, errors: this.registrationErrors, checked: this.registrationChecked }
+                        : { draft: this.memberDraft, errors: this.memberErrors, checked: this.memberChecked };
+                },
+                fieldClass(form, field) {
+                    const { errors, checked } = this.fieldState(form);
+                    return {
+                        'is-valid': checked[field] === true && !errors[field],
+                        'is-invalid': checked[field] === true && !!errors[field]
+                    };
+                },
+                clearField(form, field) {
+                    const { checked } = this.fieldState(form);
+                    checked[field] = false;
+                    if (field === 'password') checked.confirm = false;
+                },
+                async validateField(form, field) {
+                    const { draft, errors, checked } = this.fieldState(form);
+                    const value = draft[field];
+                    // 每次檢查使用獨立識別值，忽略過期的非同步回應。
+                    const checkId = Symbol(field);
+                    checked[field] = checkId;
+                    let error = '';
+                    if (field === 'username') {
+                        if (!USERNAME.test(value)) {
+                            error = '帳號限3～20位英文、數字或底線';
+                        } else {
+                            try {
+                                const { data } = await api.get('/member/check-username', {
+                                    params: { username: value }
+                                });
+                                if (data.available !== true) error = data.message || '此帳號已經存在';
+                            } catch (e) {
+                                error = '無法確認帳號是否可用，請稍後重試';
+                            }
+                        }
+                    } else if (field === 'email' && (!EMAIL.test(value) || Array.from(value).length > 254)) {
+                        error = 'Email格式不正確';
+                    } else if (field === 'password' && !PASSWORD.test(value)) {
+                        error = '密碼限8～64字，需包含英文及數字，不含空白';
+                    } else if (field === 'confirm' && (!value || value !== draft.password)) {
+                        error = '兩次密碼不一致';
+                    }
+                    if (this.fieldState(form).checked !== checked || checked[field] !== checkId || draft[field] !== value) return false;
+                    errors[field] = error;
+                    checked[field] = true;
+                    if (field === 'password' && draft.confirm) await this.validateField(form, 'confirm');
+                    return !error;
+                },
+                async validateFields(form, fields) {
+                    let valid = true;
+                    for (const field of fields) {
+                        if (!await this.validateField(form, field)) valid = false;
+                    }
+                    return valid;
+                },
+                memberFieldClass(field) {
+                    return this.fieldClass('member', field);
+                },
+                clearMemberField(field) {
+                    this.clearField('member', field);
+                },
+                validateMemberField(field) {
+                    return this.validateField('member', field);
+                },
+                resetMemberForm() {
+                    this.memberErrors = {};
+                    this.memberChecked = {};
+                    this.memberDraft = {
+                        id: null, username: '', email: '',
+                        password: '', confirm: '', role: 'member'
+                    };
+                },
+                closeMemberForm() {
+                    this.memberForm = '';
+                    this.resetMemberForm();
+                },
+                resetMemberState() {
+                    this.memberRows = [];
+                    this.memberSearch = '';
+                    this.readyMembers = false;
+                    this.closeMemberForm();
+                },
+                async openTodos() {
+                    if (this.busy || this.loadingMembers || this.loadingTodos) return;
+                    this.closeMemberForm();
+                    this.page = 'todos';
+                    await this.initTodos();
+                },
+                async openMembers() {
+                    if (this.busy || this.loadingMembers || this.loadingTodos) return;
+                    this.cancelEdit();
+                    this.resetMemberState();
+                    this.page = 'members';
+                    try {
+                        await this.fetchMembers();
+                    } catch (error) {
+                        this.todoFail(error);
+                    }
+                },
+                // 管理員查詢列表；一般會員只向 API 查詢自己的資料。
+                async fetchMembers() {
+                    this.loadingMembers = true;
+                    this.readyMembers = false;
+                    try {
+                        const path = this.isAdmin ? '/member' : `/member/${this.currentUser.id}`;
+                        const { data } = await api.get(path, this.auth());
+                        this.memberRows = this.isAdmin ? data.members : [data.members];
+                        this.readyMembers = true;
+                    } finally {
+                        this.loadingMembers = false;
+                    }
+                },
+                canEditMember(member) {
+                    return member.id === this.currentUser.id || this.currentUser.role === 'super_admin';
+                },
+                canChangeRole(member) {
+                    return this.currentUser.role === 'super_admin' && member.role !== 'super_admin';
+                },
+                canDeleteMember(member) {
+                    return member.role !== 'super_admin' && this.canEditMember(member);
+                },
+                editMember(member, mode) {
+                    this.resetMemberForm();
+                    this.memberDraft = { ...this.memberDraft, ...member };
+                    this.memberForm = mode;
+                },
+                // 詳情使用單筆 GET API，而非直接假設列表資料仍是最新的。
+                async viewMember(member) {
+                    if (this.busy) return;
+                    this.busy = true;
+                    try {
+                        const { data } = await api.get(`/member/${member.id}`, this.auth());
+                        const item = data.members;
+                        await Swal.fire({
+                            icon: 'info', title: '會員詳情',
+                            text: `帳號：${item.username}｜Email：${item.email}｜等級：${this.roleLabel(item.role)}｜建立時間：${item.created_at}`,
+                            confirmButtonText: '確定'
+                        });
+                    } catch (error) {
+                        this.todoFail(error);
+                    } finally {
+                        this.busy = false;
+                    }
+                },
+                async memberAction(action) {
+                    if (this.busy || this.loadingMembers) return;
+                    this.busy = true;
+                    try {
+                        const message = await action();
+                        this.closeMemberForm();
+                        if (this.currentUser) {
+                            try {
+                                await this.fetchMembers();
+                            } catch (error) {
+                                if (error.response?.status === 401) this.todoFail(error);
+                                else await this.show(message + '，但資料載入失敗，請重新整理網頁。', 'warning');
+                                return;
+                            }
+                        }
+                        await this.show(message);
+                    } catch (error) {
+                        this.todoFail(error);
+                    } finally {
+                        this.busy = false;
+                    }
+                },
+                async saveMember() {
+                    const draft = this.memberDraft;
+                    const mode = this.memberForm;
+                    // 送出前仍驗證所有必要欄位，避免未曾離開欄位就送出。
+                    const fields = mode === 'create' ? ['username', 'email', 'password', 'confirm'] :
+                        mode === 'email' ? ['email'] : mode === 'password' ? ['password', 'confirm'] : [];
+                    const valid = await this.validateFields('member', fields);
+                    if (!valid) return;
+                    if (mode === 'role' && !await this.confirmAction('確認修改等級？', '目標會員需要重新登入。', '確認修改')) return;
+                    if (mode === 'password' && !await this.confirmAction('確認修改密碼？', '修改後需要重新登入。', '確認修改')) return;
+                    await this.memberAction(async () => {
+                        let response;
+                        if (mode === 'create') {
+                            try {
+                                response = await api.post('/member', {
+                                    username: draft.username, email: draft.email, password: draft.password
+                                }, this.auth());
+                            } catch (error) {
+                                if (error.response?.status === 409) {
+                                    this.memberErrors.username = '此帳號已經存在';
+                                    this.memberChecked.username = true;
+                                }
+                                throw error;
+                            }
+                        } else if (mode === 'email') {
+                            response = await api.patch(`/member/${draft.id}`, { email: draft.email }, this.auth());
+                            if (draft.id === this.currentUser.id) this.currentUser.email = response.data.email;
+                        } else if (mode === 'password') {
+                            response = await api.patch(`/member/${draft.id}/password`, { password: draft.password }, this.auth());
+                            this.clearSession();
+                        } else if (mode === 'role') {
+                            response = await api.patch(`/member/${draft.id}/role`, { role: draft.role }, this.auth());
+                        } else {
+                            throw new Error('未知操作');
+                        }
+                        return response.data.message;
+                    });
+                },
+                async deleteMember(member) {
+                    if (!this.canDeleteMember(member)) return;
+                    if (!await this.confirmAction('確認刪除會員？', `將永久刪除 ${member.username} 與其待辦資料。`, '確認刪除')) return;
+                    await this.memberAction(async () => {
+                        const { data } = await api.delete(`/member/${member.id}`, this.auth());
+                        if (member.id === this.currentUser.id) this.clearSession();
+                        return data.message;
+                    });
+                },
+                // ===== 第四階段：待辦管理 =====
+                roleLabel(role) {
+                    return ({ super_admin: '預設管理員', admin: '一般管理員', member: '一般會員' })[role] || role;
+                },
+                resetTodos() {
+                    this.todos = [];
+                    this.members = [];
+                    this.newTodo = '';
+                    this.newOwner = null;
+                    this.ownerFilter = '';
+                    this.statusFilter = 'all';
+                    this.readyTodos = false;
+                    this.cancelEdit();
+                },
+                validTitle(title) {
+                    return /^[^\x00-\x1f\x7f-\x9f]{1,100}$/u.test(title.trim());
+                },
+                isOwner(item) {
+                    return item.user_id === this.currentUser?.id;
+                },
+                canEdit(item) {
+                    return this.isOwner(item) || this.currentUser?.role === 'super_admin';
+                },
+                // Token 失效時清空畫面，避免留下前一位會員的資料。
+                todoFail(error) {
+                    if (error.response?.status === 401) {
+                        this.clearSession();
+                        this.show('登入狀態失效，請重新登入。', 'warning');
+                    }
+                    else {
+                        this.fail(error);
+                    }
+                },
+                async initTodos() {
+                    this.resetTodos();
+                    this.newOwner = this.currentUser.id;
+                    await this.refreshTodos();
+                },
+                async refreshTodos() {
+                    if (this.loadingTodos || !this.currentUser)
+                        return;
+                    this.loadingTodos = true;
+                    try {
+                        if (this.isAdmin) {
+                            const { data } = await api.get('/member', this.auth());
+                            this.members = data.members;
+                        }
+                        await this.fetchTodos();
+                    }
+                    catch (error) {
+                        this.todoFail(error);
+                    }
+                    finally {
+                        this.loadingTodos = false;
+                    }
+                },
+                // 將篩選條件交給 Flask，而非下載所有會員資料後再隱藏。
+                async fetchTodos() {
+                    this.readyTodos = false;
+                    const params = { status: this.statusFilter };
+                    if (this.isAdmin && this.ownerFilter)
+                        params.user_id = Number(this.ownerFilter);
+                    const { data } = await api.get('/todos', { ...this.auth(), params });
+                    this.todos = data.todos;
+                    this.readyTodos = true;
+                },
+                async changeFilters() {
+                    this.cancelEdit();
+                    await this.refreshTodos();
+                },
+                async setStatus(status) {
+                    this.statusFilter = status;
+                    await this.changeFilters();
+                },
+                // 寫入成功才更新畫面；寫入失敗不改動原有資料。
+                async todoAction(action) {
+                    if (this.busy || this.loadingTodos || !this.readyTodos)
+                        return;
+                    this.busy = true;
+                    try {
+                        const message = await action();
+                        try {
+                            await this.fetchTodos();
+                            await this.show(message);
+                        }
+                        catch (error) {
+                            if (error.response?.status === 401)
+                                this.todoFail(error);
+                            else
+                                this.show(message + '，但重新載入失敗，請重新整理網頁。', 'warning');
+                        }
+                    }
+                    catch (error) {
+                        this.todoFail(error);
+                    }
+                    finally {
+                        this.busy = false;
+                    }
+                },
+                async addTodo() {
+                    if (!this.validTitle(this.newTodo))
+                        return this.show('待辦文字格式錯誤', 'danger');
+                    await this.todoAction(async () => {
+                        const body = { title: this.newTodo.trim() };
+                        if (this.isAdmin)
+                            body.user_id = Number(this.newOwner);
+                        const { data } = await api.post('/todos', body, this.auth());
+                        this.newTodo = '';
+                        return data.message;
+                    });
+                },
+                editTodo(item) {
+                    if (!this.canEdit(item))
+                        return;
+                    this.editingId = item.id;
+                    this.editTitle = item.title;
+                },
+                cancelEdit() {
+                    this.editingId = null;
+                    this.editTitle = '';
+                },
+                async saveTodo(item) {
+                    if (!this.canEdit(item) || !this.validTitle(this.editTitle))
+                        return;
+                    await this.todoAction(async () => {
+                        const { data } = await api.patch(`/todos/${item.id}`, { title: this.editTitle.trim() }, this.auth());
+                        this.cancelEdit();
+                        return data.message;
+                    });
+                },
+                async toggleTodo(item, event) {
+                    const completed = event.target.checked;
+                    // 不使用 v-model 直接改資料；等待 API 成功後重新讀取。
+                    event.target.checked = item.completed;
+                    if (!this.isOwner(item))
+                        return;
+                    await this.todoAction(async () => {
+                        const { data } = await api.patch(`/todos/${item.id}`, { completed }, this.auth());
+                        return data.message;
+                    });
+                },
+                async deleteTodo(item) {
+                    if (!this.canEdit(item) || !await this.confirmAction('確認刪除？', item.title, '刪除'))
+                        return;
+                    await this.todoAction(async () => {
+                        const { data } = await api.delete(`/todos/${item.id}`, this.auth());
+                        this.cancelEdit();
+                        return data.message;
+                    });
+                },
+                async clearCompleted() {
+                    if (!await this.confirmAction('確認清除？', '將刪除自己所有已完成待辦，不受目前篩選條件限制。', '清除'))
+                        return;
+                    await this.todoAction(async () => {
+                        const { data } = await api.delete('/todos/completed', this.auth());
+                        this.cancelEdit();
+                        return `${data.message}（${data.deleted} 筆）`;
+                    });
+                }
+            }, mounted() { this.restore(); }
+        };
+        Vue.createApp(App).mount('#app');
+    
+        </script>
+    </body>
+</html>
