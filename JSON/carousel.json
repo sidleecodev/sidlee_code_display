@@ -6,15 +6,15 @@
         "media": [
             {
                 "type": "image",
-                "src": "https://picsum.photos/seed/work01/1200/600"
+                "src": "image/screenshot/carousel1-1.png"
             },
             {
                 "type": "image",
-                "src": "https://picsum.photos/seed/work02/1200/600"
+                "src": "image/screenshot/carousel1-2.png"
             },
             {
                 "type": "image",
-                "src": "https://picsum.photos/seed/work03/1200/600"
+                "src": "image/screenshot/carousel1-3.png"
             }
         ],
         "url": "ex_JS/practice_JSON_travelfood.html",
@@ -28,11 +28,19 @@
         "media": [
             {
                 "type": "image",
-                "src": "https://picsum.photos/seed/layout01/1200/600"
+                "src": "image/screenshot/carousel2-1.png"
             },
             {
                 "type": "image",
-                "src": "https://picsum.photos/seed/layout02/1200/600"
+                "src": "image/screenshot/carousel2-2.png"
+            },
+            {
+                "type": "image",
+                "src": "image/screenshot/carousel2-3.png"
+            },
+            {
+                "type": "image",
+                "src": "image/screenshot/carousel2-4.png"
             }
         ],
         "url": "ex_BS/ex_ch8(JS).html",
@@ -46,19 +54,15 @@
         "media": [
             {
                 "type": "image",
-                "src": "https://picsum.photos/seed/figma01/1200/600"
+                "src": "image/screenshot/carousel3-1.png"
             },
             {
                 "type": "image",
-                "src": "https://picsum.photos/seed/figma02/1200/600"
+                "src": "image/screenshot/carousel3-2.png"
             },
             {
                 "type": "image",
-                "src": "https://picsum.photos/seed/figma03/1200/600"
-            },
-            {
-                "type": "image",
-                "src": "https://picsum.photos/seed/figma04/1200/600"
+                "src": "image/screenshot/carousel3-3.png"
             }
         ],
         "url": "https://www.figma.com/files/team/1688738696271118050/drafts?fuid=1688738694838095811",
