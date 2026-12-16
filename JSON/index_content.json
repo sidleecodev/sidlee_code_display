@@ -77,7 +77,7 @@
             "category": [
                 "Bootstrap",
                 "JavaScript/jQuery",
-                "AJAX/JSON"
+                "AJAX/Axios/JSON"
             ],
             "class": "作品",
             "status": "完成"
@@ -112,7 +112,7 @@
             "category": [
                 "Bootstrap",
                 "JavaScript/jQuery",
-                "AJAX/JSON"
+                "AJAX/Axios/JSON"
             ],
             "class": "學習",
             "status": "完成"
@@ -125,7 +125,7 @@
             "category": [
                 "Bootstrap",
                 "JavaScript/jQuery",
-                "AJAX/JSON"
+                "AJAX/Axios/JSON"
             ],
             "class": "作品",
             "status": "完成"
@@ -149,7 +149,7 @@
             "category": [
                 "Bootstrap",
                 "JavaScript/jQuery",
-                "AJAX/JSON"
+                "AJAX/Axios/JSON"
             ],
             "class": "作品",
             "status": "完成"
@@ -161,8 +161,8 @@
             "date": "20261214",
             "category": [
                 "Vue",
-                "flask",
-                "axios"
+                "Flask",
+                "AJAX/Axios/JSON"
             ],
             "class": "作品",
             "status": "完成"
